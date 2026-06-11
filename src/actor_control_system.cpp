@@ -33,6 +33,8 @@ namespace social_actor_control_gz
 namespace
 {
 using gz::sim::components::Actor;
+using gz::sim::components::AnimationName;
+using gz::sim::components::AnimationTime;
 using gz::sim::components::Name;
 using gz::sim::components::Pose;
 
@@ -176,12 +178,13 @@ class ActorControlSystem:
   struct ActorState
   {
     gz::sim::Entity entity{gz::sim::kNullEntity};
-    gz::sim::Actor actor;
     ActorTrajectory trajectory;
-    gz::math::Pose3d initialTrajectoryPose{gz::math::Pose3d::Zero};
+    gz::math::Pose3d initialPose{gz::math::Pose3d::Zero};
     gz::math::Pose3d lastCommandedPose{gz::math::Pose3d::Zero};
+    std::string animationName;
     bool active{false};
     bool configuredAutostart{false};
+    bool componentsInitialized{false};
     double startSimTime{0.0};
     double elapsedAtStop{0.0};
   };
@@ -204,6 +207,10 @@ class ActorControlSystem:
       this->defaultAutostart = _sdf->Get<bool>("autostart");
     }
 
+    gzmsg << "[ActorControlSystem] Configured for world: " << this->worldName
+          << ", autostart: " << (this->defaultAutostart ? "true" : "false")
+          << std::endl;
+
     this->AdvertiseGenericService();
     this->posePub = this->node.Advertise<gz::msgs::Pose_V>(
       "/world/" + this->worldName + "/actor_control/pose");
@@ -219,30 +226,32 @@ class ActorControlSystem:
       if (this->actorsCached)
       {
         this->AdvertiseActorServices();
+        gzmsg << "[ActorControlSystem] Cached " << this->actors.size()
+              << " actor(s)" << std::endl;
       }
     }
+
+    // Ensure ECM components exist for each actor (done once after caching)
+    this->EnsureComponents(_ecm);
 
     const auto simSeconds = Seconds(_info.simTime);
     this->ApplyQueuedCommands(simSeconds);
 
     for (auto &[name, actorState] : this->actors)
     {
-      if (!actorState.trajectory.Valid())
+      if (!actorState.trajectory.Valid() || !actorState.componentsInitialized)
       {
         continue;
       }
 
       if (!actorState.active)
       {
-        this->SetActorPose(
+        // Actor is stopped: hold at the frozen pose
+        this->SetActorPoseViaECM(
           _ecm, actorState,
           actorState.trajectory.PoseAt(actorState.elapsedAtStop));
-        actorState.actor.SetAnimationName(
-          _ecm, actorState.trajectory.animationName);
-        actorState.actor.SetAnimationTime(
-          _ecm,
-          DurationFromSeconds(
-            actorState.trajectory.AnimationTimeAt(actorState.elapsedAtStop)));
+        this->SetAnimationViaECM(
+          _ecm, actorState, actorState.elapsedAtStop);
         continue;
       }
 
@@ -253,12 +262,9 @@ class ActorControlSystem:
 
       const auto elapsed = simSeconds - actorState.startSimTime;
       actorState.elapsedAtStop = elapsed;
-      this->SetActorPose(
+      this->SetActorPoseViaECM(
         _ecm, actorState, actorState.trajectory.PoseAt(elapsed));
-      actorState.actor.SetAnimationName(_ecm, actorState.trajectory.animationName);
-      actorState.actor.SetAnimationTime(
-        _ecm,
-        DurationFromSeconds(actorState.trajectory.AnimationTimeAt(elapsed)));
+      this->SetAnimationViaECM(_ecm, actorState, elapsed);
 
       if (!actorState.trajectory.loop &&
           elapsed >= actorState.trajectory.EndTime())
@@ -269,6 +275,60 @@ class ActorControlSystem:
     }
 
     this->PublishActorPoses(_ecm);
+  }
+
+  /// \brief Initialize ECM components for each cached actor.
+  /// Following the FollowActor pattern: create TrajectoryPose,
+  /// AnimationName, and AnimationTime components so the SDF script
+  /// is overridden and our plugin has full control.
+  private: void EnsureComponents(gz::sim::EntityComponentManager &_ecm)
+  {
+    for (auto &[name, actorState] : this->actors)
+    {
+      if (actorState.componentsInitialized)
+      {
+        continue;
+      }
+
+      const auto entity = actorState.entity;
+
+      // Create or set AnimationName component
+      auto animNameComp = _ecm.Component<AnimationName>(entity);
+      if (nullptr == animNameComp)
+      {
+        _ecm.CreateComponent(entity,
+          AnimationName(actorState.animationName));
+      }
+      else
+      {
+        *animNameComp = AnimationName(actorState.animationName);
+      }
+      _ecm.SetChanged(entity,
+        AnimationName::typeId, gz::sim::ComponentState::OneTimeChange);
+
+      // Create AnimationTime component
+      auto animTimeComp = _ecm.Component<AnimationTime>(entity);
+      if (nullptr == animTimeComp)
+      {
+        _ecm.CreateComponent(entity, AnimationTime());
+      }
+
+      // Create TrajectoryPose component — this is the critical piece.
+      // Having a TrajectoryPose component prevents the actor from
+      // following the SDF script, giving our plugin full control.
+      auto trajPoseComp =
+        _ecm.Component<gz::sim::components::TrajectoryPose>(entity);
+      if (nullptr == trajPoseComp)
+      {
+        _ecm.CreateComponent(entity,
+          gz::sim::components::TrajectoryPose(gz::math::Pose3d::Zero));
+      }
+
+      gzmsg << "[ActorControlSystem] Initialized ECM components for actor: "
+            << name << std::endl;
+
+      actorState.componentsInitialized = true;
+    }
   }
 
   private: bool CacheActors(gz::sim::EntityComponentManager &_ecm)
@@ -284,16 +344,37 @@ class ActorControlSystem:
 
         ActorState state;
         state.entity = _entity;
-        state.actor = gz::sim::Actor(_entity);
         state.trajectory = std::move(trajectory);
-        if (auto pose = state.actor.Pose(_ecm); pose.has_value())
+
+        // Get the animation name from the trajectory
+        if (state.trajectory.Valid())
         {
-          state.initialTrajectoryPose = *pose;
+          state.animationName = state.trajectory.animationName;
         }
+        else if (_actorComponent->Data().AnimationCount() > 0)
+        {
+          state.animationName =
+            _actorComponent->Data().AnimationByIndex(0)->Name();
+        }
+
+        // Store initial pose
+        auto poseComp = _ecm.Component<Pose>(_entity);
+        if (poseComp != nullptr)
+        {
+          state.initialPose = poseComp->Data();
+        }
+
         state.configuredAutostart = this->defaultAutostart;
         state.active = this->defaultAutostart && state.trajectory.Valid();
         state.startSimTime = 0.0;
         state.elapsedAtStop = 0.0;
+
+        gzmsg << "[ActorControlSystem] Found actor: " << actorName
+              << " (entity " << _entity << ")"
+              << ", trajectory valid: "
+              << (state.trajectory.Valid() ? "yes" : "no")
+              << ", animation: " << state.animationName
+              << std::endl;
 
         this->actors.emplace(actorName, std::move(state));
         foundActor = true;
@@ -302,17 +383,58 @@ class ActorControlSystem:
     return foundActor;
   }
 
-  private: void SetActorPose(
+  /// \brief Set actor pose via direct ECM component manipulation.
+  /// Following the FollowActor pattern: set TrajectoryPose component
+  /// and call SetChanged with OneTimeChange to propagate to the renderer.
+  private: void SetActorPoseViaECM(
     gz::sim::EntityComponentManager &_ecm,
     ActorState &_actorState,
     const gz::math::Pose3d &_pose)
   {
-    // gz-sim renders actors at: components::Pose + components::TrajectoryPose
-    // Keep Pose as the initial anchor and set TrajectoryPose to the offset.
-    auto trajectoryPose =
-      _actorState.initialTrajectoryPose.Inverse() * _pose;
-    _actorState.actor.SetTrajectoryPose(_ecm, trajectoryPose);
+    auto trajPoseComp =
+      _ecm.Component<gz::sim::components::TrajectoryPose>(
+        _actorState.entity);
+    if (trajPoseComp == nullptr)
+    {
+      return;
+    }
+
+    // TrajectoryPose is relative to the actor's Pose component (the origin).
+    // Compute the offset from the initial pose.
+    auto trajectoryPose = _actorState.initialPose.Inverse() * _pose;
+    *trajPoseComp = gz::sim::components::TrajectoryPose(trajectoryPose);
+    _ecm.SetChanged(_actorState.entity,
+      gz::sim::components::TrajectoryPose::typeId,
+      gz::sim::ComponentState::OneTimeChange);
+
     _actorState.lastCommandedPose = _pose;
+  }
+
+  /// \brief Set animation state via direct ECM component manipulation.
+  private: void SetAnimationViaECM(
+    gz::sim::EntityComponentManager &_ecm,
+    ActorState &_actorState,
+    double _elapsed)
+  {
+    // Set animation name
+    auto animNameComp = _ecm.Component<AnimationName>(_actorState.entity);
+    if (animNameComp != nullptr)
+    {
+      *animNameComp = AnimationName(_actorState.animationName);
+      _ecm.SetChanged(_actorState.entity,
+        AnimationName::typeId, gz::sim::ComponentState::OneTimeChange);
+    }
+
+    // Set animation time
+    auto animTimeComp = _ecm.Component<AnimationTime>(_actorState.entity);
+    if (animTimeComp != nullptr)
+    {
+      auto animTime = DurationFromSeconds(
+        _actorState.trajectory.AnimationTimeAt(_elapsed));
+      *animTimeComp = AnimationTime(animTime);
+      _ecm.SetChanged(_actorState.entity,
+        AnimationTime::typeId, gz::sim::ComponentState::OneTimeChange);
+    }
   }
 
   private: void PublishActorPoses(gz::sim::EntityComponentManager &/*_ecm*/)
@@ -427,15 +549,21 @@ class ActorControlSystem:
       switch (command.command)
       {
         case ActorCommandType::Start:
+          gzmsg << "[ActorControlSystem] Starting actor: "
+                << command.actorName << std::endl;
           actorState.active = true;
           actorState.startSimTime = _simSeconds - actorState.elapsedAtStop;
           break;
         case ActorCommandType::Stop:
+          gzmsg << "[ActorControlSystem] Stopping actor: "
+                << command.actorName << std::endl;
           actorState.active = false;
           actorState.elapsedAtStop =
             std::max(0.0, _simSeconds - actorState.startSimTime);
           break;
         case ActorCommandType::Reset:
+          gzmsg << "[ActorControlSystem] Resetting actor: "
+                << command.actorName << std::endl;
           actorState.active = false;
           actorState.startSimTime = _simSeconds;
           actorState.elapsedAtStop = 0.0;

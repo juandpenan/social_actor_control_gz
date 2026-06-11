@@ -9,6 +9,8 @@ find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_gtest REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(PkgConfig REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(social_actor_control_interfaces REQUIRED)
 
 pkg_check_modules(GZ_SIM REQUIRED gz-sim8)
 pkg_check_modules(GZ_PLUGIN REQUIRED gz-plugin2)
@@ -76,11 +78,34 @@ target_link_libraries(social_actor_control_system
     ${GZ_LIBRARIES}
 )
 
+# ROS 2 bridge node
+add_executable(actor_control_bridge_node
+  src/actor_control_bridge_node.cpp
+)
+target_include_directories(actor_control_bridge_node
+  PRIVATE
+    ${GZ_TRANSPORT_INCLUDE_DIRS}
+    ${GZ_MSGS_INCLUDE_DIRS}
+)
+target_link_directories(actor_control_bridge_node PRIVATE ${GZ_LIBRARY_DIRS})
+target_link_libraries(actor_control_bridge_node
+    ${GZ_TRANSPORT_LIBRARIES}
+    ${GZ_MSGS_LIBRARIES}
+)
+ament_target_dependencies(actor_control_bridge_node
+  rclcpp
+  social_actor_control_interfaces
+)
+
 install(
   TARGETS actor_command actor_trajectory social_actor_control_system
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
+)
+install(
+  TARGETS actor_control_bridge_node
+  DESTINATION lib/${PROJECT_NAME}
 )
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch worlds DESTINATION share/${PROJECT_NAME})

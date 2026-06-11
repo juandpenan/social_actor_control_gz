@@ -16,14 +16,16 @@
   <build_depend>gz_msgs_vendor</build_depend>
   <build_depend>gz_math_vendor</build_depend>
   <build_depend>sdformat_vendor</build_depend>
+  <build_depend>rclcpp</build_depend>
+  <build_depend>social_actor_control_interfaces</build_depend>
 
   <exec_depend>gz_sim_vendor</exec_depend>
   <exec_depend>gz_transport_vendor</exec_depend>
   <exec_depend>gz_msgs_vendor</exec_depend>
+  <exec_depend>rclcpp</exec_depend>
+  <exec_depend>social_actor_control_interfaces</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
-  <exec_depend>ros_gz_bridge</exec_depend>
-  <exec_depend>ros_gz_interfaces</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
 

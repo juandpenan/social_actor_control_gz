@@ -1,0 +1,75 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="actor_control_demo">
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+
+    <plugin
+      filename="libsocial_actor_control_system.so"
+      name="social_actor_control_gz::ActorControlSystem">
+      <autostart>false</autostart>
+    </plugin>
+
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Sun</uri>
+    </include>
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Ground Plane</uri>
+    </include>
+
+    <actor name="demo_guest">
+      <skin>
+        <filename>https://fuel.gazebosim.org/1.0/Mingfei/models/actor/tip/files/meshes/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>https://fuel.gazebosim.org/1.0/Mingfei/models/actor/tip/files/meshes/walk.dae</filename>
+        <interpolate_x>true</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.0</delay_start>
+        <auto_start>false</auto_start>
+        <trajectory id="0" type="walk" tension="0.6">
+          <waypoint>
+            <time>0.0</time>
+            <pose>-2 -1 1.0 0 0 0</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.0</time>
+            <pose>2 -1 1.0 0 0 0</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.5</time>
+            <pose>2 -1 1.0 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>8.0</time>
+            <pose>2 2 1.0 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>8.5</time>
+            <pose>2 2 1.0 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>12.0</time>
+            <pose>-2 2 1.0 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>12.5</time>
+            <pose>-2 2 1.0 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>16.0</time>
+            <pose>-2 -1 1.0 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>16.5</time>
+            <pose>-2 -1 1.0 0 0 0</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+  </world>
+</sdf>

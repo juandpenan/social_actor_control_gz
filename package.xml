@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>social_actor_control_gz</name>
+  <version>0.1.0</version>
+  <description>Gazebo Sim actor-control system plugin for social robot experiments.</description>
+  <maintainer email="juan@example.com">Juan</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <build_depend>ament_cmake_gtest</build_depend>
+  <build_depend>pkg-config</build_depend>
+
+  <build_depend>gz_sim_vendor</build_depend>
+  <build_depend>gz_plugin_vendor</build_depend>
+  <build_depend>gz_transport_vendor</build_depend>
+  <build_depend>gz_msgs_vendor</build_depend>
+  <build_depend>gz_math_vendor</build_depend>
+  <build_depend>sdformat_vendor</build_depend>
+
+  <exec_depend>gz_sim_vendor</exec_depend>
+  <exec_depend>gz_transport_vendor</exec_depend>
+  <exec_depend>gz_msgs_vendor</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ros_gz_interfaces</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
